@@ -3,7 +3,7 @@ name = "Herdr Web"
 version = "0.1.1"
 min_herdr_version = "0.7.0"
 description = "Mobile-first web UI for herdr — view and drive panes from a phone, with agent-state notifications"
-platforms = ["linux", "macos"]
+platforms = ["linux", "macos", "windows"]
 
 [[build]]
 command = ["npm", "install", "--omit=dev"]
@@ -16,15 +16,15 @@ command = ["node", "server.js"]
 # crashed web server heals on the next UI interaction.
 [[events]]
 on = "pane.focused"
-command = ["bash", "scripts/ensure-server.sh"]
+command = ["node", "scripts/ensure-server.js"]
 
 [[events]]
 on = "tab.created"
-command = ["bash", "scripts/ensure-server.sh"]
+command = ["node", "scripts/ensure-server.js"]
 
 [[events]]
 on = "workspace.created"
-command = ["bash", "scripts/ensure-server.sh"]
+command = ["node", "scripts/ensure-server.js"]
 
 [[actions]]
 id = "open"
@@ -37,3 +37,4 @@ id = "show-url"
 title = "Show Herdr Web URL"
 contexts = ["workspace", "pane"]
 command = ["node", "bin/open-url.js", "--notify-only"]
+

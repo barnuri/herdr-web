@@ -11,6 +11,12 @@
     "main": "server.js",
     "scripts": {
         "start": "node server.js",
+        "service:install": "node scripts/service.js install",
+        "service:uninstall": "node scripts/service.js uninstall",
+        "service:start": "node scripts/service.js start",
+        "service:stop": "node scripts/service.js stop",
+        "service:restart": "node scripts/service.js restart",
+        "service:status": "node scripts/service.js status",
         "postinstall": "node scripts/fix-pty-helper.js",
         "test": "node --test \"tests/*.test.js\""
     },
@@ -28,3 +34,4 @@
         "notifications"
     ]
 }
+
