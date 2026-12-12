@@ -85,9 +85,9 @@ node scripts/service.js install --dry-run   # print the XML and actions, change 
   account's password (no echo), or reads `SERVICE_PASSWORD`. It is passed to `sc.exe config` and
   never written to disk or printed. `--system` runs as LocalSystem instead; herdr client access
   will most likely fail in that mode.
-- **Port:** the default is 7936. For 2222 put `{ "port": 2222 }` in
-  `C:\Users\<you>\.config\herdr-web\config.json` (the service sets `HERDR_PLUGIN_CONFIG_DIR` to that
-  folder), or export `HERDR_WEB_PORT` / `HERDR_WEB_HOST` before installing.
+- **Address:** the service listens on `0.0.0.0:2222` (all interfaces; the plugin default stays
+  `127.0.0.1:7936`). Export `HERDR_WEB_PORT` / `HERDR_WEB_HOST` before installing to change it. Anyone
+  who can reach the port gets a terminal, so keep it on a trusted network.
 - **Logs:** `%ProgramData%\herdr-web\logs` (rolled by size).
 - **Restart policy:** restart after 10 s three times, then 60 s; the failure counter resets after 1 hour.
 - Install is idempotent (re-running reinstalls) and removes a scheduled task named `herdr-web`.

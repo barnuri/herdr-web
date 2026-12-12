@@ -30,6 +30,15 @@ test('buildServiceXml has restart policy, logging, escaped values', () => {
   assert.match(xml, /<arguments>server.js<\/arguments>/);
 });
 
+test('buildEnv defaults the service to 0.0.0.0:2222 and lets the caller env override it', () => {
+  const base = ws.buildEnv({ PATH: 'p' }, {});
+  assert.strictEqual(base.HERDR_WEB_HOST, '0.0.0.0');
+  assert.strictEqual(base.HERDR_WEB_PORT, '2222');
+  const custom = ws.buildEnv({ HERDR_WEB_HOST: '127.0.0.1', HERDR_WEB_PORT: '9000' }, {});
+  assert.strictEqual(custom.HERDR_WEB_HOST, '127.0.0.1');
+  assert.strictEqual(custom.HERDR_WEB_PORT, '9000');
+});
+
 test('buildEnv passes through user env', () => {
   const env = ws.buildEnv({ USERPROFILE: 'C:\\u', HERDR_WEB_PORT: '2222', PATH: 'p' }, { X: '1' });
   assert.strictEqual(env.HERDR_WEB_PORT, '2222');
