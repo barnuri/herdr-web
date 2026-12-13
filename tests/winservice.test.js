@@ -90,3 +90,26 @@ test('resolveNodePath avoids per-session fnm shims', () => {
   assert.strictEqual(ws.resolveNodePath({ execPath: 'C:\\n\\node.exe', env: {}, fsImpl, pathImpl: p }), 'C:\\n\\node.exe');
   assert.strictEqual(ws.resolveNodePath({ execPath: shim, env: { NODE_EXE: 'D:\\node.exe' }, fsImpl, pathImpl: p }), 'D:\\node.exe');
 });
+
+test('resolveNodePath falls back to the durable fnm install dir', () => {
+  const p = path.win32;
+  const shim = 'C:\\x\\fnm_multishells\\1\\node.exe';
+  const root = 'C:\\u\\AppData\\Roaming\\fnm\\node-versions';
+  const fsImpl = fakeFs(
+    new Set([`${root}\\v20.1.0\\installation\\node.exe`, `${root}\\v22.5.1\\installation\\node.exe`]),
+    { [root]: ['.downloads', 'v20.1.0', 'v22.5.1'] },
+  );
+  const env = { PATH: 'C:\\x\\fnm_multishells\\1', APPDATA: 'C:\\u\\AppData\\Roaming' };
+  assert.strictEqual(
+    ws.resolveNodePath({ execPath: shim, env, fsImpl, pathImpl: p, version: 'v22.5.1' }),
+    `${root}\\v22.5.1\\installation\\node.exe`,
+  );
+  assert.strictEqual(
+    ws.resolveNodePath({ execPath: shim, env, fsImpl, pathImpl: p, version: 'v18.0.0' }),
+    `${root}\\v20.1.0\\installation\\node.exe`,
+  );
+  assert.strictEqual(
+    ws.resolveNodePath({ execPath: shim, env: { PATH: '' }, fsImpl: fakeFs(new Set()), pathImpl: p }),
+    shim,
+  );
+});
