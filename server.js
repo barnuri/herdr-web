@@ -19,6 +19,10 @@ const { SystemClipboard } = require('./lib/system-clipboard');
 const { StateWatcher } = require('./lib/state-watcher');
 const { EnvRegistry, defaultEnv, childEnvFor } = require('./lib/envs');
 const { parseDevice, writeMobileViewer, mobileViewerPath } = require('./lib/mobile-viewer');
+const { HostRegistry, HostError } = require('./lib/hosts');
+const { proxyHttp, proxyUpgrade, probeHost } = require('./lib/remote-proxy');
+const { createGuardedLookup } = require('./lib/host-policy');
+const { isAuthorized } = require('./lib/auth');
 
 class HerdrWebServer {
     static PUBLIC_DIR = path.join(__dirname, 'public');
@@ -47,8 +51,12 @@ class HerdrWebServer {
 
     static IMAGE_ROUTE = '/images';
 
-    constructor(config, pushService = new PushService(), envRegistry = new EnvRegistry()) {
+    static REMOTE_ROUTE = /^\/remote\/([a-z0-9][a-z0-9_-]{0,31})(\/[^?]*)?(\?.*)?$/;
+
+    constructor(config, pushService = new PushService(), envRegistry = new EnvRegistry(), hostRegistry = new HostRegistry(), hostLookup = createGuardedLookup()) {
         this.config = config;
+        this.hosts = hostRegistry;
+        this.hostLookup = hostLookup;
         this.envs = envRegistry;
         this.envOfSocket = new WeakMap();
         this.topologyByEnv = new Map();
@@ -91,7 +99,7 @@ class HerdrWebServer {
             throw error;
         });
         const wss = new WebSocketServer({
-            server,
+            noServer: true,
             // the same socket answers at /ws (legacy) and /tui/ws (the client's base path)
             verifyClient: ({ origin, req }, done) => {
                 let pathname;
@@ -116,6 +124,18 @@ class HerdrWebServer {
                 }
                 this.verifyClient(origin, req, done);
             },
+        });
+        server.on('upgrade', (req, socket, head) => {
+            if (!isAuthorized(this.config.authToken, req)) {
+                socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+                return;
+            }
+            const remote = HerdrWebServer.REMOTE_ROUTE.exec(req.url || '');
+            if (remote) {
+                this.upgradeRemote(req, socket, remote);
+                return;
+            }
+            wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
         });
         wss.on('connection', (socket, req) => {
             if (new URL(req.url, 'http://localhost').pathname === '/ws/hc') {
@@ -175,7 +195,91 @@ class HerdrWebServer {
         return originUrl.host === req.headers.host;
     }
 
+    upgradeRemote(req, socket, match) {
+        const refuse = (status, text) => socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        if (!this.isAllowedOrigin(req.headers.origin, req)) {
+            refuse(403, 'Forbidden');
+            return;
+        }
+        const host = this.hosts.get(match[1]);
+        if (!host) {
+            refuse(404, 'Not Found');
+            return;
+        }
+        proxyUpgrade(req, socket, host, `${match[2] || '/'}${match[3] || ''}`, { lookup: this.hostLookup });
+    }
+
+    jsonResponse(res, status, payload) {
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(payload));
+    }
+
+    // /api/hosts: the registry of remote herdr-web servers. Tokens go in, never out.
+    handleHostsRoute(req, res, requestPath) {
+        if (req.method !== 'GET' && !this.isAllowedOrigin(req.headers.origin, req)) {
+            this.jsonResponse(res, 403, { ok: false, message: 'Forbidden origin.' });
+            return true;
+        }
+        const idMatch = /^\/api\/hosts\/([a-z0-9][a-z0-9_-]{0,31})(\/test)?$/.exec(requestPath);
+        const fail = (error) => {
+            const known = error instanceof HostError;
+            this.jsonResponse(res, known ? error.status : 500, { ok: false, message: known ? error.message : 'Could not complete the request.' });
+        };
+        if (requestPath === '/api/hosts' && req.method === 'GET') {
+            this.jsonResponse(res, 200, this.hosts.list());
+            return true;
+        }
+        if (requestPath === '/api/hosts' && req.method === 'POST') {
+            this.readJsonBody(req).then((body) => {
+                this.jsonResponse(res, 201, this.hosts.add(body || {}));
+            }).catch(fail);
+            return true;
+        }
+        if (requestPath === '/api/hosts/test' && req.method === 'POST') {
+            this.readJsonBody(req).then(async (body) => {
+                const { normalizeUrl, validateToken } = require('./lib/hosts');
+                const result = await probeHost({ url: normalizeUrl(body?.url), token: validateToken(body?.token) }, { lookup: this.hostLookup });
+                this.jsonResponse(res, 200, result);
+            }).catch(fail);
+            return true;
+        }
+        if (idMatch && idMatch[2] && req.method === 'POST') {
+            const host = this.hosts.get(idMatch[1]);
+            if (!host) {
+                this.jsonResponse(res, 404, { ok: false, message: 'Unknown host.' });
+                return true;
+            }
+            probeHost(host, { lookup: this.hostLookup }).then((result) => this.jsonResponse(res, 200, result), fail);
+            return true;
+        }
+        if (idMatch && !idMatch[2] && req.method === 'DELETE') {
+            const removed = this.hosts.remove(idMatch[1]);
+            this.jsonResponse(res, removed ? 200 : 404, { ok: removed });
+            return true;
+        }
+        return false;
+    }
+
     handleHttp(req, res) {
+        if (!isAuthorized(this.config.authToken, req)) {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, message: 'Unauthorized.' }));
+            return;
+        }
+        const remote = HerdrWebServer.REMOTE_ROUTE.exec(req.url || '');
+        if (remote) {
+            if (!this.isAllowedOrigin(req.headers.origin, req)) {
+                this.jsonResponse(res, 403, { ok: false, message: 'Forbidden origin.' });
+                return;
+            }
+            const host = this.hosts.get(remote[1]);
+            if (!host) {
+                this.jsonResponse(res, 404, { ok: false, message: 'Unknown host.' });
+                return;
+            }
+            proxyHttp(req, res, host, `${remote[2] || '/'}${remote[3] || ''}`, { lookup: this.hostLookup });
+            return;
+        }
         let requestPath;
         try {
             requestPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
@@ -211,6 +315,9 @@ class HerdrWebServer {
                 }
                 return this.handleImageUpload(req, res, envInfo);
             });
+            return;
+        }
+        if (requestPath.startsWith('/api/hosts') && this.handleHostsRoute(req, res, requestPath)) {
             return;
         }
         if (requestPath === '/api/envs' && req.method === 'GET') {

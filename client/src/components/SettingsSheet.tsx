@@ -1,10 +1,15 @@
 import type { NotificationSettings } from '../lib/notification-settings';
+import type { HostState, RemoteHost } from '../lib/hosts';
+import { HostsSection } from './HostsSection';
 
 interface SettingsSheetProps {
     readonly open: boolean;
     readonly settings: NotificationSettings;
     readonly onChange: (key: keyof NotificationSettings, value: boolean) => void;
     readonly onClose: () => void;
+    readonly hosts: readonly RemoteHost[];
+    readonly hostStates: Readonly<Record<string, HostState>>;
+    readonly onHostsChanged: () => void;
 }
 
 interface SwitchRowProps {
@@ -30,14 +35,14 @@ function SwitchRow({ label, hint, checked, onChange, children }: SwitchRowProps)
     );
 }
 
-export function SettingsSheet({ open, settings, onChange, onClose }: SettingsSheetProps) {
+export function SettingsSheet({ open, settings, onChange, onClose, hosts, hostStates, onHostsChanged }: SettingsSheetProps) {
     if (!open) {
         return null;
     }
 
     return (
         <div className="sheet-backdrop" role="presentation" onClick={onClose}>
-            <div className="sheet" role="dialog" aria-modal="true" aria-label="Notifications" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet" role="dialog" aria-modal="true" aria-label="Settings" onClick={(e) => e.stopPropagation()}>
                 <h2 className="sheet-title">notifications</h2>
 
                 <SwitchRow
@@ -65,6 +70,8 @@ export function SettingsSheet({ open, settings, onChange, onClose }: SettingsShe
                         <span className={settings.allChanges ? 'herd-dot status-working' : 'herd-dot'} />
                     </span>
                 </SwitchRow>
+
+                <HostsSection hosts={hosts} states={hostStates} onChanged={onHostsChanged} />
 
                 <button type="button" className="sheet-btn" onClick={onClose}>
                     Done

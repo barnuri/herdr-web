@@ -102,6 +102,43 @@ HTTPS is served **alongside** HTTP: `httpsPort` defaults to the HTTP port + 1, a
 once into the plugin state dir (requires `openssl`; trust it on your devices, or bring a real
 cert). Set `"https": false` to turn the TLS listener off.
 
+## Remote hosts
+
+One herdr-web can show another machine's herdr (spaces, tabs, terminals, desktop list, agent
+toasts). The remote end is just another herdr-web server; this one proxies to it over HTTP at
+`/remote/<id>/...`, including the terminal WebSocket. Pick a host in the top bar ("host"
+selector, shown once a host exists); add or remove hosts in Settings (bell icon) > remote hosts.
+Browser push notifications stay with this machine.
+
+**On the remote machine** (for example a Windows PC), in `<config dir>/config.json`
+(`%USERPROFILE%\.config\herdr-web\config.json`, or `$HERDR_PLUGIN_CONFIG_DIR`):
+
+```json
+{ "host": "100.124.199.113", "port": 7936, "authToken": "a-long-random-string" }
+```
+
+- `host`: bind to the machine's Tailscale IP, never `0.0.0.0`.
+- `authToken` (optional, off by default): every request, WebSocket included, then needs
+  `Authorization: Bearer <token>`. A browser opened directly on that host cannot send it, so use
+  it through the proxy on your main machine.
+- Allow the port only on the Tailscale interface. Windows (admin PowerShell):
+  `New-NetFirewallRule -DisplayName "herdr-web (tailscale)" -Direction Inbound -Protocol TCP -LocalPort 7936 -InterfaceAlias "Tailscale" -Action Allow`
+- Restart herdr-web there.
+
+**On this machine**, add the host in Settings, or edit `<config dir>/hosts.json`:
+
+```json
+[{ "id": "pc", "name": "pc", "url": "http://100.124.199.113:7936", "added_at": "2026-12-13T00:00:00.000Z" }]
+```
+
+The token is stored apart, in `<config dir>/hosts/<id>.token` (mode 0600), and no API returns it.
+
+Security policy: the proxy only connects to loopback, RFC1918, Tailscale `100.64.0.0/10`,
+`fd7a:115c:a1e0::/48` and names (such as `*.ts.net`) that resolve into those ranges. The address
+is checked again at connect time (no DNS rebinding), redirects are refused, non-stream responses
+are capped at 8 MiB, and browser cookies and `Authorization` are dropped. Plain `http://` is
+allowed, since the tailnet already encrypts the traffic.
+
 ## Phone access & notifications
 
 The server binds to `127.0.0.1` by default and has **no authentication** — do not bind it to a

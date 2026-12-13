@@ -2,6 +2,8 @@ import type { ConnectionState } from '../lib/ws-client';
 import { statusDotClass } from '../lib/status';
 import type { HerdrPane } from '../types';
 import { EnvSelector } from './EnvSelector';
+import { HostSelector } from './HostSelector';
+import type { HostState, RemoteHost } from '../lib/hosts';
 import type { HerdrEnv } from '../lib/envs';
 import type { AppView } from '../lib/desktop';
 
@@ -14,6 +16,10 @@ interface TopBarProps {
     readonly envs: readonly HerdrEnv[];
     readonly envId: string;
     readonly onSelectEnv: (id: string) => void;
+    readonly hosts: readonly RemoteHost[];
+    readonly hostId: string;
+    readonly hostStates: Readonly<Record<string, HostState>>;
+    readonly onSelectHost: (id: string) => void;
     readonly view: AppView;
     readonly onSelectView: (view: AppView) => void;
 }
@@ -32,7 +38,7 @@ const STATUS_COLOR: Readonly<Record<ConnectionState, string>> = {
     failed: 'var(--blocked)',
 };
 
-export function TopBar({ connected, status, panes, notificationsEnabled, onOpenSettings, envs, envId, onSelectEnv, view, onSelectView }: TopBarProps) {
+export function TopBar({ connected, status, panes, notificationsEnabled, onOpenSettings, envs, envId, onSelectEnv, hosts, hostId, hostStates, onSelectHost, view, onSelectView }: TopBarProps) {
     const color = STATUS_COLOR[status];
     return (
         <>
@@ -60,6 +66,7 @@ export function TopBar({ connected, status, panes, notificationsEnabled, onOpenS
                         <option value="desktop">Desktop</option>
                     </select>
                 </label>
+                <HostSelector hosts={hosts} states={hostStates} value={hostId} onChange={onSelectHost} />
                 {view === 'tui' && <EnvSelector envs={envs} value={envId} onChange={onSelectEnv} />}
                 <button
                     type="button"
