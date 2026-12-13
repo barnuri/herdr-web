@@ -65,6 +65,39 @@ herdr plugin link .
 The startup hook launches the server when herdr starts. Open it with the
 `Open Herdr Web in browser` action, or visit `http://127.0.0.1:7936`.
 
+## Run as a Windows service
+
+On Windows herdr-web can run as a real service (no console window, starts at boot, restarts on
+failure) instead of the `[[startup]]` hook. It wraps `node server.js` with
+[WinSW](https://github.com/winsw/winsw) v2.12.0 (downloaded once, SHA-256 pinned, copied to
+`%ProgramData%\herdr-web\herdr-web.exe` next to `herdr-web.xml`). No extra npm dependencies.
+
+```powershell
+# elevated terminal (or add --elevate to relaunch via UAC)
+npm run service:install      # or: node scripts/service.js install [--elevate]
+npm run service:status       # also: service:start | service:stop | service:restart
+npm run service:uninstall
+node scripts/service.js install --dry-run   # print the XML and actions, change nothing
+```
+
+- **Account:** the service runs as the installing user, because herdr only accepts clients from
+  its own account and keeps its state in that user's `%APPDATA%\herdr`. Install asks for that
+  account's password (no echo), or reads `SERVICE_PASSWORD`. It is passed to `sc.exe config` and
+  never written to disk or printed. `--system` runs as LocalSystem instead; herdr client access
+  will most likely fail in that mode.
+- **Address:** the service listens on `0.0.0.0:2222` (all interfaces; the plugin default stays
+  `127.0.0.1:7936`). Export `HERDR_WEB_PORT` / `HERDR_WEB_HOST` before installing to change it. Anyone
+  who can reach the port gets a terminal, so keep it on a trusted network.
+- **Logs:** `%ProgramData%\herdr-web\logs` (rolled by size).
+- **Restart policy:** restart after 10 s three times, then 60 s; the failure counter resets after 1 hour.
+- Install is idempotent (re-running reinstalls) and removes a scheduled task named `herdr-web`.
+  The binaries it uses (`node.exe`, `herdr.exe`) are resolved to absolute paths at install time,
+  so re-run install after upgrading Node or herdr. `node.exe` under a per-session fnm shim is
+  replaced by the first `node.exe` on PATH outside fnm; set `NODE_EXE` to override.
+- `scripts/ensure-server.js` (used by the plugin event hooks on every platform; it runs the bash
+  script on Linux/macOS) does nothing on Windows while the service is installed.
+- **Risk:** node-pty has not been verified under a service (session 0, no console). The server
+  uses ConPTY, which needs no visible window, but test a pane after installing and check the logs.
 ## Configuration
 
 `config.json` in the plugin config dir (`herdr plugin config-dir barnuri.herdr-web`). Create it
