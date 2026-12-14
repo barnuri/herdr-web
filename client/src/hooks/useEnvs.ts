@@ -11,10 +11,11 @@ export interface EnvsState {
     readonly select: (id: string) => void;
 }
 
-export function useEnvs(): EnvsState {
+// A remote host has its own env list, so the ?env= URL and the stored choice (this machine's) are ignored there.
+export function useEnvs(remote = false): EnvsState {
     const [ready, setReady] = useState(false);
     const [envs, setEnvs] = useState<HerdrEnv[]>([]);
-    const [envId, setEnvId] = useState(() => wantedEnvId(window.location.search, localStorage));
+    const [envId, setEnvId] = useState(() => (remote ? DEFAULT_ENV_ID : wantedEnvId(window.location.search, localStorage)));
     const [notice, setNotice] = useState<string | null>(null);
 
     useEffect(() => {
@@ -31,7 +32,9 @@ export function useEnvs(): EnvsState {
                 const selection = resolveSelection(next, current);
                 if (selection.fellBackFrom !== null) {
                     setNotice(`Environment "${selection.fellBackFrom}" is no longer available — switched to the default.`);
-                    persistEnv(DEFAULT_ENV_ID, localStorage, window.history, window.location);
+                    if (!remote) {
+                        persistEnv(DEFAULT_ENV_ID, localStorage, window.history, window.location);
+                    }
                 }
                 return selection.id;
             });
@@ -43,13 +46,15 @@ export function useEnvs(): EnvsState {
             cancelled = true;
             clearInterval(timer);
         };
-    }, []);
+    }, [remote]);
 
     const select = useCallback((id: string) => {
         setNotice(null);
-        persistEnv(id, localStorage, window.history, window.location);
+        if (!remote) {
+            persistEnv(id, localStorage, window.history, window.location);
+        }
         setEnvId(id);
-    }, []);
+    }, [remote]);
 
     return { ready, envs, envId, notice, select };
 }

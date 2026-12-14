@@ -12,6 +12,11 @@ import { copyText } from './lib/clipboard';
 import { quoteShellPath, uploadImage, validateImageFile } from './lib/terminal-image';
 import type { NotificationSettingsHelp } from './lib/notifications';
 import { useEnvs } from './hooks/useEnvs';
+import { useHosts } from './hooks/useHosts';
+import type { HostsState } from './hooks/useHosts';
+import { HostUnreachable } from './components/HostUnreachable';
+import { stateOf } from './components/HostSelector';
+import { LOCAL_HOST_ID } from './lib/hosts';
 import { useHerdrSocket } from './hooks/useHerdrSocket';
 import { useNotifications } from './hooks/useNotifications';
 import { useClientBidi } from './hooks/useClientBidi';
@@ -20,7 +25,7 @@ import { useViewportHeight } from './hooks/useViewportHeight';
 import type { Notice } from './components/ToastHost';
 import type { NotificationToggleResult } from './hooks/useNotifications';
 import type { ArmedModifier } from './lib/modifier-keys';
-import { appUrl } from './lib/base';
+import { localUrl } from './lib/base';
 import { DesktopBar, DesktopList } from './components/DesktopList';
 import { useHcSocket } from './hooks/useHcSocket';
 import { loadView, VIEW_STORAGE_KEY } from './lib/desktop';
@@ -48,9 +53,19 @@ function initialKeyboardEnabled(): boolean {
     return !HAS_COARSE_POINTER;
 }
 
+// Everything below the host switch is keyed by the host id: swapping hosts remounts it, so
+// spaces, tabs, terminals, the desktop list and notifications all start fresh on the new host.
 export function App() {
     useViewportHeight();
-    const { ready: envsReady, envs, envId, notice: envNotice, select: selectEnv } = useEnvs();
+    const hostsState = useHosts();
+    return <HostApp key={hostsState.hostId} hostsState={hostsState} />;
+}
+
+function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
+    const { hosts, hostId, states: hostStates, notice: hostNotice, select: selectHost, refresh: refreshHosts } = hostsState;
+    const remoteHost = hosts.find((host) => host.id === hostId) ?? null;
+    const isRemote = hostId !== LOCAL_HOST_ID;
+    const { ready: envsReady, envs, envId, notice: envNotice, select: selectEnv } = useEnvs(isRemote);
     const { connected, status, panes, lastEvent, lastError, send, subscribeTerminal } = useHerdrSocket(envId, envsReady);
     useReloadOnNewBuild(connected);
     const [view, setView] = useState<AppView>(loadView);
@@ -93,6 +108,10 @@ export function App() {
     }, [stored]);
     const [help, setHelp] = useState<NotificationSettingsHelp | null>(null);
 
+    // a remote host that neither answers the status check nor holds a live socket
+    const hostState = stateOf(hostStates, hostId);
+    const showUnreachable = isRemote && hostState !== 'online' && !connected && !(desktop && hc.connected);
+
     const settings: NotificationSettings = { ...stored, device: notificationsEnabled };
     // one filter for both channels, so the sheet's wording matches what actually arrives
     const announced = lastEvent && shouldAnnounce(lastEvent, stored) ? lastEvent : null;
@@ -108,6 +127,14 @@ export function App() {
         nextNoticeId += 1;
         setNotice({ id: nextNoticeId, text, tone });
     };
+
+    useEffect(() => {
+        if (hostNotice) {
+            showNotice(hostNotice, 'warn');
+        }
+        // showNotice only sets state
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [hostNotice]);
 
     useEffect(() => {
         if (envNotice) {
@@ -219,7 +246,7 @@ export function App() {
             }
             let httpsUrl: string | null = null;
             try {
-                const meta = (await (await fetch(appUrl('meta'))).json()) as { https: boolean; httpsPort: number };
+                const meta = (await (await fetch(localUrl('meta'))).json()) as { https: boolean; httpsPort: number };
                 if (meta.https) {
                     httpsUrl = `https://${window.location.hostname}:${meta.httpsPort}/`;
                 }
@@ -241,10 +268,17 @@ export function App() {
                 envs={envs}
                 envId={envId}
                 onSelectEnv={selectEnv}
+                hosts={hosts}
+                hostId={hostId}
+                hostStates={hostStates}
+                onSelectHost={selectHost}
                 view={view}
                 onSelectView={setView}
             />
-            {desktop && hc.attached === null && (
+            {showUnreachable && remoteHost && (
+                <HostUnreachable host={remoteHost} state={hostState} onRetry={() => void refreshHosts()} onBack={() => selectHost(LOCAL_HOST_ID)} />
+            )}
+            {!showUnreachable && desktop && hc.attached === null && (
                 <DesktopList
                     connected={hc.connected}
                     world={hc.world}
@@ -253,14 +287,14 @@ export function App() {
                     onKill={onKillTerminal}
                 />
             )}
-            {desktop && hc.attached !== null && (
+            {!showUnreachable && desktop && hc.attached !== null && (
                 <DesktopBar
                     terminal={hc.attached}
                     onDetach={hc.detach}
                     onKill={() => onKillTerminal({ address: hc.attached ?? '', title: hc.attached ?? '' })}
                 />
             )}
-            {desktop && hc.attached !== null && (
+            {!showUnreachable && desktop && hc.attached !== null && (
                 <XTermView
                     key={`hc:${hc.attached}`}
                     connected={activeConnected}
@@ -276,7 +310,7 @@ export function App() {
                     onResizeApplied={() => setResizeArmed(false)}
                 />
             )}
-            {!desktop && (
+            {!showUnreachable && !desktop && (
             <XTermView
                 key={envId}
                 connected={connected}
@@ -343,6 +377,9 @@ export function App() {
                     setStored((current) => ({ ...current, [key]: value }));
                 }}
                 onClose={() => setSettingsOpen(false)}
+                hosts={hosts}
+                hostStates={hostStates}
+                onHostsChanged={() => void refreshHosts()}
             />
             <NotificationHelp help={help} onClose={() => setHelp(null)} />
         </>

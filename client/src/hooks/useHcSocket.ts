@@ -3,6 +3,7 @@ import { groupWorld, WORLD_POLL_MS } from '../lib/desktop';
 import type { AppSpace, DesktopSpace, HcTerminal } from '../lib/desktop';
 import type { ClientMessage } from '../types';
 import type { TerminalMessage } from './useHerdrSocket';
+import { rootUrl } from '../lib/base';
 
 const RECONNECT_MS = 2000;
 
@@ -33,7 +34,7 @@ export interface HcState {
 // The bridge lives at /ws/hc, outside the client's /tui/ base.
 function bridgeUrl(): string {
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    return `${protocol}://${window.location.host}/ws/hc`;
+    return `${protocol}://${window.location.host}${rootUrl('ws/hc')}`;
 }
 
 export function useHcSocket(enabled: boolean): HcState {

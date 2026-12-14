@@ -57,6 +57,7 @@ describe('config', () => {
         allowedOrigins: [],
         herdrArgs: [],
         clientBidi: 'auto',
+        authToken: null,
       });
     });
 
