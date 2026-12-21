@@ -90,7 +90,15 @@ node scripts/service.js install --dry-run   # print the XML and actions, change 
   who can reach the port gets a terminal, so keep it on a trusted network.
 - **Logs:** `%ProgramData%\herdr-web\logs` (rolled by size).
 - **Restart policy:** restart after 10 s three times, then 60 s; the failure counter resets after 1 hour.
-- Install is idempotent (re-running reinstalls) and removes a scheduled task named `herdr-web`.
+- **Second instance:** `--name`, `--port`, `--host`, `--data-dir` (or `HERDR_WEB_SERVICE_NAME`,
+  `HERDR_WEB_PORT`, `HERDR_WEB_HOST`, `HERDR_WEB_DATA_DIR`) and repeatable `--env KEY=VALUE` let a
+  second service run beside the default, e.g.
+  `node scripts/service.js install --name herdr-web-7936 --host 127.0.0.1 --port 7936 --env KEY=VALUE`
+  (wrapper in `%ProgramData%\herdr-web-7936`). Pass any headless-mode variable with `--env`.
+- **Empty password:** an empty `SERVICE_PASSWORD` (or just Enter at the prompt, or no TTY and no variable) is accepted.
+  Windows must allow blank-password service logon (`LimitBlankPasswordUse` = 0).
+- `retire-task` removes the scheduled task of the same name, only after the service is verified running.
+- Install is idempotent (re-running reinstalls) and no longer touches the scheduled task; use `retire-task`.
   The binaries it uses (`node.exe`, `herdr.exe`) are resolved to absolute paths at install time,
   so re-run install after upgrading Node or herdr. `node.exe` under a per-session fnm shim is
   replaced by the first `node.exe` on PATH outside fnm; set `NODE_EXE` to override.
