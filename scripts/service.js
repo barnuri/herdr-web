@@ -9,6 +9,7 @@ const ws = require('../lib/winservice');
 
 const repoRoot = path.resolve(__dirname, '..');
 const opts = ws.parseArgs(process.argv.slice(2));
+const NAME = opts.target;
 const log = (msg) => process.stdout.write(`${msg}\n`);
 
 function fail(msg, code = 1) {
@@ -21,7 +22,7 @@ function sc(...args) {
 }
 
 function isInstalled() {
-  return sc('query', ws.SERVICE_NAME).status === 0;
+  return sc('query', NAME).status === 0;
 }
 
 function isElevated() {
@@ -36,6 +37,7 @@ function relaunchElevated() {
 }
 
 function promptPassword() {
+  if (process.env.SERVICE_PASSWORD_EMPTY === '1') return Promise.resolve('');
   if (process.env.SERVICE_PASSWORD) return Promise.resolve(process.env.SERVICE_PASSWORD);
   if (!process.stdin.isTTY) fail('set SERVICE_PASSWORD or run in a terminal to be prompted for the account password');
   return new Promise((resolve) => {
@@ -97,27 +99,30 @@ function buildXml(paths) {
     nodePath: ws.resolveNodePath({ execPath: process.execPath, env }),
     repoRoot,
     logDir: paths.logDir,
+    target: NAME,
+    herdrBin,
+    disabled: opts.disabled,
     env: ws.buildEnv(env, extra),
   });
 }
 
 function removeScheduledTask() {
-  const q = spawnSync('schtasks.exe', ['/Query', '/TN', ws.SERVICE_NAME], { stdio: 'ignore' });
+  const q = spawnSync('schtasks.exe', ['/Query', '/TN', NAME], { stdio: 'ignore' });
   if (q.status !== 0) return;
-  log('removing scheduled task herdr-web');
-  spawnSync('schtasks.exe', ['/End', '/TN', ws.SERVICE_NAME], { stdio: 'ignore' });
-  spawnSync('schtasks.exe', ['/Delete', '/TN', ws.SERVICE_NAME, '/F'], { stdio: 'inherit' });
+  log(`removing scheduled task ${NAME}`);
+  spawnSync('schtasks.exe', ['/End', '/TN', NAME], { stdio: 'ignore' });
+  spawnSync('schtasks.exe', ['/Delete', '/TN', NAME, '/F'], { stdio: 'inherit' });
 }
 
 async function main() {
   if (opts.errors.length) fail(`${opts.errors.join('; ')}\nusage: node scripts/service.js <${ws.COMMANDS.join('|')}> [--dry-run] [--system] [--elevate]`, 2);
-  const paths = ws.wrapperPaths(process.env.ProgramData || 'C:\\ProgramData');
+  const paths = ws.wrapperPaths(process.env.ProgramData || 'C:\\ProgramData', undefined, NAME);
 
   if (opts.dryRun) {
     const installed = process.platform === 'win32' ? isInstalled() : false;
     log(`# dry run: ${opts.command}${opts.system ? ' --system' : ''} (nothing is changed)`);
     log(`wrapper: ${paths.exe}\nconfig:  ${paths.xml}`);
-    for (const action of ws.planActions(opts.command, { installed, system: opts.system })) log(`action: ${JSON.stringify(action)}`);
+    for (const action of ws.planActions(opts.command, { installed, system: opts.system, disabled: opts.disabled })) log(`action: ${JSON.stringify(action)}`);
     if (opts.command === 'install') {
       log(opts.system ? 'account: LocalSystem (herdr client access will likely fail)' : `account: ${currentAccount()} (password from SERVICE_PASSWORD or prompt)`);
       log(buildXml(paths));
@@ -133,8 +138,8 @@ async function main() {
 
   const wrapper = (arg) => spawnSync(paths.exe, [arg], { stdio: 'inherit' });
   if (opts.command === 'status') {
-    if (!isInstalled()) return log('herdr-web service: not installed');
-    return process.stdout.write(sc('query', ws.SERVICE_NAME).stdout);
+    if (!isInstalled()) return log(`${NAME} service: not installed`);
+    return process.stdout.write(sc('query', NAME).stdout);
   }
   const installed = isInstalled();
   if (opts.command !== 'install' && !installed && opts.command !== 'uninstall') fail('service is not installed (run install first)');
@@ -142,7 +147,7 @@ async function main() {
   let password = null;
   if (opts.command === 'install' && !opts.system) password = await promptPassword();
 
-  for (const action of ws.planActions(opts.command, { installed, system: opts.system })) {
+  for (const action of ws.planActions(opts.command, { installed, system: opts.system, disabled: opts.disabled })) {
     if (action.type === 'remove-scheduled-task') removeScheduledTask();
     else if (action.type === 'write-files') {
       fs.mkdirSync(paths.logDir, { recursive: true });
@@ -152,11 +157,11 @@ async function main() {
       const res = wrapper(action.arg);
       if (res.status !== 0 && !action.ignoreFail) fail(`wrapper ${action.arg} failed (exit ${res.status})`);
     } else if (action.type === 'set-account') {
-      const res = spawnSync('sc.exe', ['config', ws.SERVICE_NAME, 'obj=', currentAccount(), 'password=', password], { encoding: 'utf8' });
+      const res = spawnSync('sc.exe', ['config', NAME, 'obj=', currentAccount(), 'password=', password], { encoding: 'utf8' });
       if (res.status !== 0) fail('could not set the service account (wrong password?)');
     }
   }
-  log(`herdr-web service: ${opts.command} done`);
+  log(`${NAME} service: ${opts.command} done`);
 }
 
 main();
