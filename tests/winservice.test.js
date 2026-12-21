@@ -76,8 +76,8 @@ test('resolveHerdrBinary prefers env, then PATH, then releases, then shim', () =
 test('planActions is idempotent: reinstall removes the old service first', () => {
   const fresh = ws.planActions('install', { installed: false, system: false }).map((a) => a.arg || a.type);
   const again = ws.planActions('install', { installed: true, system: false }).map((a) => a.arg || a.type);
-  assert.deepStrictEqual(fresh, ['remove-scheduled-task', 'write-files', 'install', 'set-account', 'start']);
-  assert.deepStrictEqual(again, ['remove-scheduled-task', 'write-files', 'stop', 'uninstall', 'install', 'set-account', 'start']);
+  assert.deepStrictEqual(fresh, ['write-files', 'install', 'set-account', 'start']);
+  assert.deepStrictEqual(again, ['write-files', 'stop', 'uninstall', 'install', 'set-account', 'start']);
   assert.ok(!ws.planActions('install', { installed: false, system: true }).some((a) => a.type === 'set-account'));
   assert.deepStrictEqual(ws.planActions('uninstall', { installed: false, system: false }).map((a) => a.type), ['remove-scheduled-task']);
 });
@@ -112,4 +112,33 @@ test('resolveNodePath falls back to the durable fnm install dir', () => {
     ws.resolveNodePath({ execPath: shim, env: { PATH: '' }, fsImpl: fakeFs(new Set()), pathImpl: p }),
     shim,
   );
+});
+
+test('parseArgs reads name, port, host, data dir and env flags (both forms) and env defaults', () => {
+  const o = ws.parseArgs(['install', '--name', 'herdr-web-7936', '--port=7936', '--host', '127.0.0.1', '--data-dir', 'D:\\d', '--env', 'A=b=c']);
+  assert.deepStrictEqual([o.name, o.port, o.host, o.dataDir, o.extraEnv, o.errors], ['herdr-web-7936', '7936', '127.0.0.1', 'D:\\d', { A: 'b=c' }, []]);
+  const d = ws.parseArgs(['status'], { HERDR_WEB_SERVICE_NAME: 'x1', HERDR_WEB_DATA_DIR: 'E:\\q' });
+  assert.deepStrictEqual([d.name, d.dataDir], ['x1', 'E:\\q']);
+  assert.strictEqual(ws.parseArgs(['status']).name, 'herdr-web');
+});
+
+test('parseArgs rejects bad name, port and missing values', () => {
+  assert.ok(ws.parseArgs(['status', '--name', 'a b']).errors.length);
+  assert.ok(ws.parseArgs(['status', '--port', '70000']).errors.length);
+  assert.ok(ws.parseArgs(['status', '--port']).errors.length);
+  assert.ok(ws.parseArgs(['status', '--env', 'novalue']).errors.length);
+});
+
+test('wrapperPaths and XML use the service name', () => {
+  const p = ws.wrapperPaths('C:\\PD', path.win32, 'herdr-web-7936');
+  assert.strictEqual(p.xml, 'C:\\PD\\herdr-web-7936\\herdr-web-7936.xml');
+  assert.strictEqual(ws.wrapperPaths('C:\\PD').dir, 'C:\\PD\\herdr-web');
+  const xml = ws.buildServiceXml({ nodePath: 'n', repoRoot: 'r', logDir: 'l', env: {}, name: 'herdr-web-7936' });
+  assert.match(xml, /<id>herdr-web-7936<\/id>/);
+  assert.match(ws.buildServiceXml({ nodePath: 'n', repoRoot: 'r', logDir: 'l', env: {} }), /<id>herdr-web<\/id>/);
+});
+
+test('retire-task verifies the service runs before removing the task; install never removes it', () => {
+  assert.deepStrictEqual(ws.planActions('retire-task', { installed: true, system: false }).map((a) => a.type), ['verify-running', 'remove-scheduled-task']);
+  assert.ok(!ws.planActions('install', { installed: true, system: false }).some((a) => a.type === 'remove-scheduled-task'));
 });

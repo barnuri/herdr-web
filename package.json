@@ -17,6 +17,7 @@
         "service:stop": "node scripts/service.js stop",
         "service:restart": "node scripts/service.js restart",
         "service:status": "node scripts/service.js status",
+        "service:retire-task": "node scripts/service.js retire-task",
         "postinstall": "node scripts/fix-pty-helper.js",
         "test": "node --test \"tests/*.test.js\""
     },
