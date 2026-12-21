@@ -66,8 +66,7 @@ function promptPassword() {
 }
 
 function currentAccount() {
-  const domain = process.env.USERDOMAIN || os.hostname();
-  return `${domain}\\${os.userInfo().username}`;
+  return `.\\${os.userInfo().username}`;
 }
 
 function sha256(buf) {
