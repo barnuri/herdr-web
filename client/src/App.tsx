@@ -74,7 +74,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
     // input from the bars goes to whichever terminal is on screen
     const activeSend = desktop ? hc.send : send;
     const activeConnected = desktop ? hc.connected && hc.attached !== null : connected;
-    const clientBidi = useClientBidi();
+    const clientBidi = useClientBidi(desktop);
     const [stored, setStored] = useState(loadStoredSettings);
     const { enabled: notificationsEnabled, toggle: toggleNotifications, notifyForEvent } = useNotifications(stored.allChanges);
     const [notice, setNotice] = useState<Notice | null>(null);

@@ -3,8 +3,8 @@ import { clientBidiFromMeta } from '../lib/client-bidi';
 import { appUrl } from '../lib/base';
 
 // starts off: when herdr reorders rows itself, drawing them reversed even once is wrong
-export function useClientBidi(): boolean {
-    const [enabled, setEnabled] = useState(false);
+export function useClientBidi(desktop: boolean): boolean {
+    const [settings, setSettings] = useState<unknown>({ clientBidi: false });
     useEffect(() => {
         let active = true;
         const load = async () => {
@@ -15,7 +15,7 @@ export function useClientBidi(): boolean {
                 console.warn('herdr-web: /meta is unreachable, client BiDi stays on by default', error);
             }
             if (active) {
-                setEnabled(clientBidiFromMeta(meta));
+                setSettings(meta);
             }
         };
         void load();
@@ -23,5 +23,5 @@ export function useClientBidi(): boolean {
             active = false;
         };
     }, []);
-    return enabled;
+    return clientBidiFromMeta(settings, desktop);
 }

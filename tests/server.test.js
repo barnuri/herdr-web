@@ -200,6 +200,34 @@ describe('HerdrWebServer', () => {
       await res.finished;
       assert.equal(res.statusCode, 200);
       assert.equal(JSON.parse(res.body).clientBidi, false);
+      assert.equal(JSON.parse(res.body).hcClientBidi, false);
+    });
+
+    test('auto keeps raw hc streams separate from native TUI reordering', async (t) => {
+      let probe;
+      t.mock.method(require('node:child_process'), 'spawnSync', (_bin, args, options) => {
+        assert.deepEqual(args, ['config', 'check']);
+        probe = options.env.HERDR_CONFIG_PATH;
+        assert.equal(fs.readFileSync(probe, 'utf8'), '[ui]\nbidi = true\n');
+        return { status: 0 };
+      });
+      const app = makeServer({ clientBidi: 'auto' });
+      assert.equal(app.nativeBidi, true);
+      assert.equal(fs.existsSync(probe), false);
+      const saved = process.env.HERDR_CONFIG_PATH;
+      t.after(() => {
+        if (saved === undefined) {
+          delete process.env.HERDR_CONFIG_PATH;
+        } else {
+          process.env.HERDR_CONFIG_PATH = saved;
+        }
+      });
+      process.env.HERDR_CONFIG_PATH = probe;
+      const res = makeRes();
+      app.handleHttp({ url: '/tui/meta', headers: {}, method: 'GET' }, res);
+      await res.finished;
+      assert.equal(JSON.parse(res.body).clientBidi, false);
+      assert.equal(JSON.parse(res.body).hcClientBidi, true);
     });
 
     test('/ maps to index.html', async () => {
@@ -248,6 +276,24 @@ describe('HerdrWebServer', () => {
       server.handleMessage(socket, { type: 'input', data: 'x' });
       server.handleMessage(socket, { type: 'resize', cols: 80, rows: 24 });
       assert.deepEqual(socket.sent, []);
+    });
+
+    test('the TUI targets the configured server and drops nested pane identity', (t) => {
+      const env = { ...process.env, HERDR_SOCKET_PATH: path.join(tempDir, 'test.sock'),
+        HERDR_CONFIG_PATH: path.join(tempDir, 'config.toml'), HERDR_PANE_ID: 'outer' };
+      t.mock.method(require('../lib/pty-session').PtySession.prototype, 'start', () => {});
+      const saved = process.env;
+      process.env = env;
+      try {
+        const socket = makeSocket();
+        server.handleMessage(socket, { type: 'start', cols: 80, rows: 24 });
+        const child = server.ptyBySocket.get(socket).env;
+        assert.equal(child.HERDR_SOCKET_PATH, env.HERDR_SOCKET_PATH);
+        assert.equal(child.HERDR_CONFIG_PATH, env.HERDR_CONFIG_PATH);
+        assert.equal(child.HERDR_PANE_ID, undefined);
+      } finally {
+        process.env = saved;
+      }
     });
 
     test('start spawns one pty per socket and ignores a duplicate start', async () => {

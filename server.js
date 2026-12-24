@@ -9,7 +9,7 @@ const { WebSocketServer } = require('ws');
 const { loadTlsOptions, activeCertificatePath } = require('./lib/tls');
 
 const { loadConfig } = require('./lib/config');
-const { resolveClientBidi } = require('./lib/herdr-bidi');
+const { resolveClientBidi, nativeBidiDefault } = require('./lib/herdr-bidi');
 const herdr = require('./lib/herdr');
 const { PtySession } = require('./lib/pty-session');
 const { HcBridge } = require('./lib/hc-bridge');
@@ -55,6 +55,7 @@ class HerdrWebServer {
 
     constructor(config, pushService = new PushService(), envRegistry = new EnvRegistry(), hostRegistry = new HostRegistry(), hostLookup = createGuardedLookup()) {
         this.config = config;
+        this.nativeBidi = config.clientBidi === 'auto' && nativeBidiDefault();
         this.hosts = hostRegistry;
         this.hostLookup = hostLookup;
         this.envs = envRegistry;
@@ -338,7 +339,8 @@ class HerdrWebServer {
             res.end(JSON.stringify({
                 https: this.config.https,
                 httpsPort: this.config.httpsPort,
-                clientBidi: resolveClientBidi(this.config.clientBidi),
+                clientBidi: resolveClientBidi(this.config.clientBidi, undefined, this.nativeBidi),
+                hcClientBidi: this.config.clientBidi !== false,
             }));
             return;
         }
@@ -634,10 +636,20 @@ class HerdrWebServer {
     // each browser client gets its own PTY attached to the herdr TUI, exactly
     // like a terminal window — herdr multiplexes concurrent attachments itself
     startTerminal(socket, { cols, rows }) {
+        const target = this.envFor(socket);
+        const env = target.default ? PtySession.childEnv() : childEnvFor(target);
+        if (target.default) {
+            // Match the CLI and /meta without forwarding nested pane identifiers.
+            for (const key of ['HERDR_SOCKET_PATH', 'HERDR_CONFIG_PATH']) {
+                if (process.env[key]) {
+                    env[key] = process.env[key];
+                }
+            }
+        }
         const session = new PtySession({
             command: process.env.HERDR_BIN_PATH || 'herdr',
             args: this.config.herdrArgs,
-            env: this.envFor(socket).default ? null : childEnvFor(this.envFor(socket)),
+            env,
         });
         const pending = { data: '', timer: null };
         const flush = () => {

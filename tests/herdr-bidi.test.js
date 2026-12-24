@@ -76,6 +76,18 @@ describe('herdr-bidi', () => {
   });
 
   describe('resolveClientBidi', () => {
+    test('native BiDi defaults on even without a config file or key', () => {
+      assert.equal(resolveClientBidi('auto', path.join(dir, 'missing.toml'), true), false);
+      assert.equal(resolveClientBidi('auto', writeHerdrConfig('[ui]\n# bidi = false\n[other]\nbidi = false'), true), false);
+    });
+
+    test('the UI boolean overrides the detected default', () => {
+      assert.equal(resolveClientBidi('auto', writeHerdrConfig('[ui]\nbidi = false # raw rows'), true), true);
+      assert.equal(resolveClientBidi('auto', writeHerdrConfig('ui.bidi = true')), false);
+      assert.equal(resolveClientBidi('auto', writeHerdrConfig('ui.bidi = false'), true), true);
+      assert.equal(resolveClientBidi(true, writeHerdrConfig('[ui]\nbidi = true'), true), true);
+    });
+
     test('auto turns client BiDi off when herdr reorders rows itself', () => {
       assert.equal(resolveClientBidi('auto', writeHerdrConfig('[ui]\npane_transforms = ["bidi"]\n')), false);
     });
