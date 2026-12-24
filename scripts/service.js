@@ -40,6 +40,7 @@ function relaunchElevated() {
 }
 
 function promptPassword() {
+  if (process.env.SERVICE_PASSWORD_EMPTY === '1') return Promise.resolve('');
   if (process.env.SERVICE_PASSWORD !== undefined) return Promise.resolve(process.env.SERVICE_PASSWORD);
   if (!process.stdin.isTTY) return Promise.resolve('');
   return new Promise((resolve) => {
@@ -91,6 +92,7 @@ async function ensureWrapper(paths) {
 function buildXml(paths) {
   const env = process.env;
   const herdrBin = ws.resolveHerdrBinary({ env });
+  if (!herdrBin && opts.target === 'herdr-server' && !opts.dryRun) fail('herdr.exe not found, set HERDR_BIN_PATH');
   if (!herdrBin) process.stderr.write('warning: herdr.exe not found, HERDR_BIN_PATH not set\n');
   const extra = {
     HERDR_PLUGIN_CONFIG_DIR: opts.dataDir || env.HERDR_PLUGIN_CONFIG_DIR || path.join(os.homedir(), '.config', 'herdr-web'),
@@ -104,6 +106,9 @@ function buildXml(paths) {
     name: opts.name,
     repoRoot,
     logDir: paths.logDir,
+    target: opts.target,
+    herdrBin: herdrBin || 'herdr.exe',
+    disabled: opts.disabled,
     env: ws.buildEnv(opts.port || opts.host ? { ...env, HERDR_WEB_PORT: '', HERDR_WEB_HOST: '' } : env, extra),
   });
 }
@@ -124,7 +129,7 @@ async function main() {
     const installed = process.platform === 'win32' ? isInstalled() : false;
     log(`# dry run: ${opts.command}${opts.system ? ' --system' : ''} (nothing is changed)`);
     log(`wrapper: ${paths.exe}\nconfig:  ${paths.xml}`);
-    for (const action of ws.planActions(opts.command, { installed, system: opts.system })) log(`action: ${JSON.stringify(action)}`);
+    for (const action of ws.planActions(opts.command, { installed, system: opts.system, disabled: opts.disabled })) log(`action: ${JSON.stringify(action)}`);
     if (opts.command === 'install') {
       log(opts.system ? 'account: LocalSystem (herdr client access will likely fail)' : `account: ${currentAccount()} (password from SERVICE_PASSWORD or prompt)`);
       log(buildXml(paths));
@@ -140,7 +145,7 @@ async function main() {
 
   const wrapper = (arg) => spawnSync(paths.exe, [arg], { stdio: 'inherit' });
   if (opts.command === 'status') {
-    if (!isInstalled()) return log('herdr-web service: not installed');
+    if (!isInstalled()) return log(`${opts.name} service: not installed`);
     return process.stdout.write(sc('query', opts.name).stdout);
   }
   const installed = isInstalled();
@@ -149,7 +154,7 @@ async function main() {
   let password = null;
   if (opts.command === 'install' && !opts.system) password = await promptPassword();
 
-  for (const action of ws.planActions(opts.command, { installed, system: opts.system })) {
+  for (const action of ws.planActions(opts.command, { installed, system: opts.system, disabled: opts.disabled })) {
     if (action.type === 'verify-running') {
       if (!isRunning()) fail(`service ${opts.name} is not running; keeping the scheduled task`);
     } else if (action.type === 'remove-scheduled-task') removeScheduledTask();
@@ -165,7 +170,7 @@ async function main() {
       if (res.status !== 0) fail('could not set the service account (wrong password?)');
     }
   }
-  log(`herdr-web service: ${opts.command} done`);
+  log(`${opts.name} service: ${opts.command} done`);
 }
 
 main();

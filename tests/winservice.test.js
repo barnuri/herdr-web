@@ -114,6 +114,23 @@ test('resolveNodePath falls back to the durable fnm install dir', () => {
   );
 });
 
+test('herdr-server target wraps herdr.exe server, optionally disabled', () => {
+  const o = ws.parseArgs(['install', '--target=herdr-server', '--disabled']);
+  assert.deepStrictEqual([o.target, o.disabled, o.errors], ['herdr-server', true, []]);
+  assert.strictEqual(o.name, 'herdr-server');
+  assert.strictEqual(ws.parseArgs(['install', '--target=herdr-server', '--name', 'custom']).name, 'custom');
+  assert.ok(ws.parseArgs(['install', '--target=nope']).errors.length);
+  const xml = ws.buildServiceXml({ target: 'herdr-server', herdrBin: 'C:\\h\\herdr.exe', logDir: 'C:\\PD\\logs', env: {}, disabled: true });
+  assert.match(xml, /<id>herdr-server<\/id>/);
+  assert.match(xml, /<executable>C:\\h\\herdr.exe<\/executable>/);
+  assert.match(xml, /<arguments>server<\/arguments>/);
+  assert.match(xml, /<startmode>Disabled<\/startmode>/);
+  assert.doesNotMatch(xml, /workingdirectory/);
+  assert.match(ws.wrapperPaths('C:\\PD', undefined, 'herdr-server').xml, /herdr-server[\\/]herdr-server\.xml$/);
+  const plan = ws.planActions('install', { installed: false, system: false, disabled: true });
+  assert.ok(!plan.some((a) => a.arg === 'start'));
+});
+
 test('parseArgs reads name, port, host, data dir and env flags (both forms) and env defaults', () => {
   const o = ws.parseArgs(['install', '--name', 'herdr-web-7936', '--port=7936', '--host', '127.0.0.1', '--data-dir', 'D:\\d', '--env', 'A=b=c']);
   assert.deepStrictEqual([o.name, o.port, o.host, o.dataDir, o.extraEnv, o.errors], ['herdr-web-7936', '7936', '127.0.0.1', 'D:\\d', { A: 'b=c' }, []]);
