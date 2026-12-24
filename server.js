@@ -24,6 +24,15 @@ const { proxyHttp, proxyUpgrade, probeHost } = require('./lib/remote-proxy');
 const { createGuardedLookup } = require('./lib/host-policy');
 const { isAuthorized } = require('./lib/auth');
 
+// the browser percent-encodes the upload's file name so non-ASCII survives an HTTP header
+function safeDecode(value) {
+    try {
+        return decodeURIComponent(String(value || ''));
+    } catch {
+        return '';
+    }
+}
+
 class HerdrWebServer {
     static PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -417,7 +426,13 @@ class HerdrWebServer {
         }
 
         const cwd = await this.focusedPaneCwd(envInfo);
-        const result = await this.images.save({ buffer, mimeType: req.headers['content-type'], cwd });
+        const fileName = safeDecode(req.headers['x-file-name']);
+        const result = await this.images.save({
+            buffer,
+            mimeType: req.headers['content-type'],
+            fileName,
+            cwd,
+        });
         if (!result.ok) {
             respond(result.status, { ok: false, message: result.message });
             return;

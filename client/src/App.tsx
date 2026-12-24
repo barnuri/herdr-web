@@ -9,7 +9,7 @@ import { insecureContextHelp, notificationSettingsHelp, untrustedCertHelp, webvi
 import { ALL_CHANGES_STORAGE_KEY, TOASTS_STORAGE_KEY, loadStoredSettings, shouldAnnounce } from './lib/notification-settings';
 import type { NotificationSettings } from './lib/notification-settings';
 import { copyText } from './lib/clipboard';
-import { quoteShellPath, uploadImage, validateImageFile } from './lib/terminal-image';
+import { quoteShellPath, uploadFile, validateUploadFile } from './lib/terminal-image';
 import type { NotificationSettingsHelp } from './lib/notifications';
 import { useEnvs } from './hooks/useEnvs';
 import { useHosts } from './hooks/useHosts';
@@ -81,7 +81,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
     const [keyboardEnabled, setKeyboardEnabled] = useState(initialKeyboardEnabled);
     const [armedModifier, setArmedModifier] = useState<ArmedModifier | null>(null);
     const [resizeArmed, setResizeArmed] = useState(false);
-    const [uploadingImage, setUploadingImage] = useState(false);
+    const [uploadingFile, setUploadingFile] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     // text herdr copied that the browser refused to write without a tap (plain http)
     const [pendingCopy, setPendingCopy] = useState<string | null>(null);
@@ -180,15 +180,15 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
 
     // An agent reads an image from disk, so the file is uploaded into the focused pane's
     // own folder and its path is typed into the pane for the user to prompt around.
-    const onImageFiles = async (files: File[]) => {
-        if (uploadingImage) {
-            showNotice('Still uploading the previous image', 'info');
+    const onUploadFiles = async (files: File[]) => {
+        if (uploadingFile) {
+            showNotice('Still uploading the previous file', 'info');
             return;
         }
 
         const accepted: File[] = [];
         for (const file of files) {
-            const rejection = validateImageFile(file);
+            const rejection = validateUploadFile(file);
             if (rejection) {
                 showNotice(rejection, 'warn');
                 continue;
@@ -199,12 +199,12 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
             return;
         }
 
-        setUploadingImage(true);
+        setUploadingFile(true);
         let uploaded = 0;
         try {
             for (const file of accepted) {
                 try {
-                    const savedPath = await uploadImage(file, envId);
+                    const savedPath = await uploadFile(file, envId);
                     activeSend({ type: 'input', data: `${quoteShellPath(savedPath)} ` });
                     uploaded += 1;
                 } catch (error) {
@@ -212,11 +212,11 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                 }
             }
         } finally {
-            setUploadingImage(false);
+            setUploadingFile(false);
         }
 
         if (uploaded > 0) {
-            showNotice(uploaded === 1 ? 'Image path added to the pane' : `${uploaded} image paths added to the pane`);
+            showNotice(uploaded === 1 ? 'File path added to the pane' : `${uploaded} file paths added to the pane`);
         }
     };
 
@@ -303,7 +303,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                     onModifierApplied={() => setArmedModifier(null)}
                     send={hc.send}
                     subscribeTerminal={hc.subscribeTerminal}
-                    onImageFiles={(files) => void onImageFiles(files)}
+                    onImageFiles={(files) => void onUploadFiles(files)}
                     onCopyText={(text) => void onCopyText(text)}
                     bidi={clientBidi}
                     resizeArmed={resizeArmed}
@@ -319,7 +319,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                 onModifierApplied={() => setArmedModifier(null)}
                 send={send}
                 subscribeTerminal={subscribeTerminal}
-                onImageFiles={(files) => void onImageFiles(files)}
+                onImageFiles={(files) => void onUploadFiles(files)}
                 onCopyText={(text) => void onCopyText(text)}
                 bidi={clientBidi}
                 resizeArmed={resizeArmed}
@@ -362,8 +362,8 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                 resizeArmed={resizeArmed}
                 onToggleResize={() => setResizeArmed((current) => !current)}
                 onSendBytes={(bytes) => activeSend({ type: 'input', data: bytes })}
-                onImageFiles={(files) => void onImageFiles(files)}
-                uploadingImage={uploadingImage}
+                onFiles={(files) => void onUploadFiles(files)}
+                uploadingFile={uploadingFile}
             />
             <ToastHost event={settings.toasts ? announced : null} error={lastError} notice={notice} />
             <SettingsSheet

@@ -1,13 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-    MAX_IMAGE_BYTES,
-    imageFilesFromDataTransfer,
-    isSupportedImageType,
-    isUnconvertibleImageType,
-    quoteShellPath,
-    uploadImage,
-    validateImageFile,
-} from './terminal-image';
+import { MAX_IMAGE_BYTES, imageFilesFromDataTransfer, quoteShellPath, uploadFile, validateUploadFile } from './terminal-image';
 
 function fileOf(name: string, type: string, size = 8): File {
     return { name, type, size } as File;
@@ -25,30 +17,6 @@ function dataTransferOf(
 
 afterEach(() => {
     vi.unstubAllGlobals();
-});
-
-describe('isSupportedImageType', () => {
-    it('accepts the four supported types, ignoring casing and parameters', () => {
-        expect(isSupportedImageType('image/png')).toBe(true);
-        expect(isSupportedImageType('IMAGE/JPEG; charset=binary')).toBe(true);
-        expect(isSupportedImageType('image/webp')).toBe(true);
-        expect(isSupportedImageType('image/gif')).toBe(true);
-    });
-
-    it('rejects anything else', () => {
-        expect(isSupportedImageType('image/heic')).toBe(false);
-        expect(isSupportedImageType('application/pdf')).toBe(false);
-        expect(isSupportedImageType('')).toBe(false);
-    });
-});
-
-describe('isUnconvertibleImageType', () => {
-    it('flags HEIC and HEIF variants only', () => {
-        expect(isUnconvertibleImageType('image/heic')).toBe(true);
-        expect(isUnconvertibleImageType('IMAGE/HEIF')).toBe(true);
-        expect(isUnconvertibleImageType('image/heic-sequence')).toBe(true);
-        expect(isUnconvertibleImageType('image/png')).toBe(false);
-    });
 });
 
 describe('imageFilesFromDataTransfer', () => {
@@ -78,16 +46,16 @@ describe('imageFilesFromDataTransfer', () => {
     });
 });
 
-describe('validateImageFile', () => {
-    it('accepts a supported image inside the size cap', () => {
-        expect(validateImageFile(fileOf('a.png', 'image/png'))).toBeNull();
+describe('validateUploadFile', () => {
+    it('accepts any non-empty file inside the size cap', () => {
+        expect(validateUploadFile(fileOf('a.png', 'image/png'))).toBeNull();
+        expect(validateUploadFile(fileOf('doc.pdf', 'application/pdf'))).toBeNull();
+        expect(validateUploadFile(fileOf('IMG.heic', 'image/heic'))).toBeNull();
     });
 
-    it('rejects empty, HEIC, unsupported and oversized files', () => {
-        expect(validateImageFile(fileOf('a.png', 'image/png', 0))).toMatch(/empty/);
-        expect(validateImageFile(fileOf('IMG.heic', 'image/heic'))).toMatch(/JPEG or PNG/);
-        expect(validateImageFile(fileOf('doc.pdf', 'application/pdf'))).toMatch(/Unsupported image type/);
-        expect(validateImageFile(fileOf('big.png', 'image/png', MAX_IMAGE_BYTES + 1))).toMatch(/10 MB or smaller/);
+    it('rejects empty and oversized files', () => {
+        expect(validateUploadFile(fileOf('a.png', 'image/png', 0))).toMatch(/empty/);
+        expect(validateUploadFile(fileOf('big.zip', 'application/zip', MAX_IMAGE_BYTES + 1))).toMatch(/10 MB or smaller/);
     });
 });
 
@@ -101,23 +69,38 @@ describe('quoteShellPath', () => {
     });
 });
 
-describe('uploadImage', () => {
-    it('posts the raw file with its content type and returns the saved path', async () => {
+describe('uploadFile', () => {
+    it('posts the raw file with its content type and encoded name, and returns the saved path', async () => {
         const fetchMock = vi.fn().mockResolvedValue({
             ok: true,
             status: 200,
-            json: async () => ({ ok: true, path: '/repo/.herdr-web-images/img-1.png' }),
+            json: async () => ({ ok: true, path: '/repo/.herdr-web-images/file-1.png' }),
         });
         vi.stubGlobal('fetch', fetchMock);
 
-        const file = fileOf('a.png', 'image/png');
-        await expect(uploadImage(file)).resolves.toBe('/repo/.herdr-web-images/img-1.png');
+        const file = fileOf('my photo.png', 'image/png');
+        await expect(uploadFile(file)).resolves.toBe('/repo/.herdr-web-images/file-1.png');
 
         const [url, init] = fetchMock.mock.calls[0];
         expect(url).toBe('/images');
         expect(init.method).toBe('POST');
         expect(init.headers['Content-Type']).toBe('image/png');
+        expect(init.headers['X-File-Name']).toBe('my%20photo.png');
         expect(init.body).toBe(file);
+    });
+
+    it('sends a generic content type when the browser gives none', async () => {
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, path: '/repo/.herdr-web-images/file-2' }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        await uploadFile(fileOf('notes', ''));
+
+        const [, init] = fetchMock.mock.calls[0];
+        expect(init.headers['Content-Type']).toBe('application/octet-stream');
     });
 
     it('surfaces the server message on a rejected upload', async () => {
@@ -125,12 +108,12 @@ describe('uploadImage', () => {
             'fetch',
             vi.fn().mockResolvedValue({
                 ok: false,
-                status: 415,
-                json: async () => ({ ok: false, message: 'HEIC/HEIF is not supported' }),
+                status: 413,
+                json: async () => ({ ok: false, message: 'Files must be 10 MB or smaller.' }),
             }),
         );
 
-        await expect(uploadImage(fileOf('a.heic', 'image/heic'))).rejects.toThrow(/HEIC\/HEIF is not supported/);
+        await expect(uploadFile(fileOf('a.zip', 'application/zip'))).rejects.toThrow(/10 MB or smaller/);
     });
 
     it('falls back to the status code when the body carries no message', async () => {
@@ -145,6 +128,6 @@ describe('uploadImage', () => {
             }),
         );
 
-        await expect(uploadImage(fileOf('a.png', 'image/png'))).rejects.toThrow(/Upload failed \(500\)/);
+        await expect(uploadFile(fileOf('a.png', 'image/png'))).rejects.toThrow(/Upload failed \(500\)/);
     });
 });

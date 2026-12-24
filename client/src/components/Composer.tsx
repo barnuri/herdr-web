@@ -73,7 +73,7 @@ const MODIFIER_KEYS: ReadonlyArray<{ modifier: ArmedModifier; label: string }> =
 // what survives a collapse: the keys needed mid-run, taken from the groups above
 // rather than redeclared, so a byte sequence is only ever defined once.
 // ordered like web-terminal's always-visible bar, herdr-only keys trailing.
-// ctrl, alt, img, cam and paste stay visible in either state, so they aren't repeated here.
+// ctrl, alt, file and paste stay visible in either state, so they aren't repeated here.
 const COLLAPSED_KEY_LABELS: readonly string[] = [
     'tab',
     'esc',
@@ -108,9 +108,9 @@ interface ComposerProps {
     readonly resizeArmed: boolean;
     readonly onToggleResize: () => void;
     readonly onSendBytes: (bytes: string) => void;
-    /** Images picked from the photo library or camera. Omit to hide the image keys. */
-    readonly onImageFiles?: (files: File[]) => void;
-    readonly uploadingImage?: boolean;
+    /** Files picked from photos, the camera or the file system. Omit to hide the file key. */
+    readonly onFiles?: (files: File[]) => void;
+    readonly uploadingFile?: boolean;
 }
 
 // quick-keys bar for keys phone keyboards don't have — typing itself happens
@@ -118,7 +118,7 @@ interface ComposerProps {
 // the virtual keyboard on touch devices (taps navigate the TUI without it).
 // ctrl/alt arm a one-shot modifier: the phone keyboard can't hold a modifier
 // key while typing another, so the next character typed gets combined with it.
-// img/cam upload an image and type its path in, for agents that read files.
+// file uploads any file and types its path in, for agents that read files.
 export function Composer({
     disabled,
     keyboardEnabled,
@@ -128,12 +128,11 @@ export function Composer({
     resizeArmed,
     onToggleResize,
     onSendBytes,
-    onImageFiles,
-    uploadingImage = false,
+    onFiles,
+    uploadingFile = false,
 }: ComposerProps) {
     const [collapsed, setCollapsed] = useState(() => readQuickKeysCollapsed(localStorage, HAS_COARSE_POINTER));
-    const galleryInputRef = useRef<HTMLInputElement>(null);
-    const cameraInputRef = useRef<HTMLInputElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     const toggleCollapsed = () => {
         setCollapsed((current) => {
@@ -142,12 +141,12 @@ export function Composer({
         });
     };
 
-    const onImageInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const onFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(event.target.files ?? []);
-        // cleared so picking the same photo twice in a row still fires a change event
+        // cleared so picking the same file twice in a row still fires a change event
         event.target.value = '';
         if (files.length > 0) {
-            onImageFiles?.(files);
+            onFiles?.(files);
         }
     };
 
@@ -232,45 +231,25 @@ export function Composer({
                     >
                         resize
                     </button>
-                    {onImageFiles && (
+                    {onFiles && (
                         <>
                             <input
-                                ref={galleryInputRef}
+                                ref={fileInputRef}
                                 type="file"
-                                accept="image/*"
                                 multiple
                                 className="file-input"
-                                onChange={onImageInputChange}
-                                tabIndex={-1}
-                            />
-                            <input
-                                ref={cameraInputRef}
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                className="file-input"
-                                onChange={onImageInputChange}
+                                onChange={onFileInputChange}
                                 tabIndex={-1}
                             />
                             <button
                                 type="button"
-                                className={uploadingImage ? 'key-btn key-busy' : 'key-btn'}
-                                aria-label="Attach an image from photos"
-                                title="Attach an image from photos — its path is typed into the pane"
-                                disabled={disabled || uploadingImage}
-                                onClick={() => galleryInputRef.current?.click()}
+                                className={uploadingFile ? 'key-btn key-busy' : 'key-btn'}
+                                aria-label="Attach a file from photos, camera or files"
+                                title="Attach a file from photos, camera or files — its path is typed into the pane"
+                                disabled={disabled || uploadingFile}
+                                onClick={() => fileInputRef.current?.click()}
                             >
-                                img
-                            </button>
-                            <button
-                                type="button"
-                                className={uploadingImage ? 'key-btn key-busy' : 'key-btn'}
-                                aria-label="Attach an image from the camera"
-                                title="Attach an image from the camera — its path is typed into the pane"
-                                disabled={disabled || uploadingImage}
-                                onClick={() => cameraInputRef.current?.click()}
-                            >
-                                cam
+                                file
                             </button>
                         </>
                     )}

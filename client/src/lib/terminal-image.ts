@@ -1,31 +1,10 @@
 import { withEnv } from './envs';
 import { appUrl } from './base';
-/** Mime types the server accepts and agents can read. */
-export const SUPPORTED_IMAGE_MIME_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-
-// Apple photo formats. Browsers usually transcode these when a photo is picked through a
-// file input, but a direct share or paste can still hand over the original.
-const UNCONVERTIBLE_IMAGE_MIME_TYPES: readonly string[] = [
-    'image/heic',
-    'image/heif',
-    'image/heic-sequence',
-    'image/heif-sequence',
-];
 
 /** Kept in step with `ImageStore.MAX_BYTES` on the server. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const UPLOAD_ENDPOINT = appUrl('images');
-
-const normalizeType = (type: string): string => type.split(';')[0].trim().toLowerCase();
-
-export function isSupportedImageType(type: string): boolean {
-    return SUPPORTED_IMAGE_MIME_TYPES.includes(normalizeType(type));
-}
-
-export function isUnconvertibleImageType(type: string): boolean {
-    return UNCONVERTIBLE_IMAGE_MIME_TYPES.includes(normalizeType(type));
-}
 
 /**
  * Pulls image files out of a paste or a drop. `DataTransfer.files` comes back empty for a
@@ -51,18 +30,12 @@ export function imageFilesFromDataTransfer(dataTransfer: DataTransfer | null | u
 }
 
 /** Returns the reason to show the user, or null when the file is fine to upload. */
-export function validateImageFile(file: File): string | null {
+export function validateUploadFile(file: File): string | null {
     if (file.size === 0) {
-        return `"${file.name || 'image'}" is empty`;
-    }
-    if (isUnconvertibleImageType(file.type)) {
-        return 'HEIC/HEIF is not supported — save the photo as JPEG or PNG first';
-    }
-    if (!isSupportedImageType(file.type)) {
-        return `Unsupported image type "${file.type || 'unknown'}" — use PNG, JPEG, WebP or GIF`;
+        return `"${file.name || 'file'}" is empty`;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-        return `Images must be ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} MB or smaller`;
+        return `Files must be ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} MB or smaller`;
     }
     return null;
 }
@@ -75,11 +48,14 @@ export function quoteShellPath(filePath: string): string {
     return `'${filePath.replace(/'/g, `'\\''`)}'`;
 }
 
-/** Uploads one image and resolves to the absolute path the server saved it at. */
-export async function uploadImage(file: File, envId = 'default'): Promise<string> {
+/** Uploads one file and resolves to the absolute path the server saved it at. */
+export async function uploadFile(file: File, envId = 'default'): Promise<string> {
     const response = await fetch(withEnv(UPLOAD_ENDPOINT, envId), {
         method: 'POST',
-        headers: { 'Content-Type': file.type },
+        headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+        },
         body: file,
     });
 

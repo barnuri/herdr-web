@@ -36,11 +36,11 @@ describe('ImageStore', () => {
       assert.equal(fs.readdirSync(imageDir()).length, 1);
     });
 
-    test('names files img-<timestamp>-<suffix>.<ext> and never reuses a name', async () => {
+    test('names files file-<timestamp>-<suffix>.<ext> and never reuses a name', async () => {
       const first = await store.save({ buffer: Buffer.from('a'), mimeType: PNG_MIME, cwd: paneDir });
       const second = await store.save({ buffer: Buffer.from('b'), mimeType: PNG_MIME, cwd: paneDir });
 
-      assert.match(path.basename(first.path), /^img-[\dTZ.-]+-[a-z\d]{6}\.png$/);
+      assert.match(path.basename(first.path), /^file-[\dTZ.-]+-[a-z\d]{6}\.png$/);
       assert.notEqual(first.path, second.path);
     });
 
@@ -87,19 +87,41 @@ describe('ImageStore', () => {
   });
 
   describe('validation', () => {
-    test('refuses HEIC with an actionable message', async () => {
-      const result = await store.save({ buffer: Buffer.from('x'), mimeType: 'image/heic', cwd: paneDir });
+    test('accepts any file type and keeps the extension from the file name', async () => {
+      const result = await store.save({
+        buffer: Buffer.from('%PDF'),
+        mimeType: 'application/pdf',
+        fileName: 'Report Final.PDF',
+        cwd: paneDir,
+      });
 
-      assert.equal(result.ok, false);
-      assert.equal(result.status, 415);
-      assert.match(result.message, /JPEG or PNG/);
+      assert.equal(result.ok, true);
+      assert.equal(path.extname(result.path), '.pdf');
     });
 
-    test('refuses an unsupported type', async () => {
-      const result = await store.save({ buffer: Buffer.from('x'), mimeType: 'application/pdf', cwd: paneDir });
+    test('accepts HEIC and keeps its extension', async () => {
+      const result = await store.save({ buffer: Buffer.from('x'), mimeType: 'image/heic', fileName: 'IMG.heic', cwd: paneDir });
 
-      assert.equal(result.status, 415);
-      assert.match(result.message, /Unsupported image type/);
+      assert.equal(result.ok, true);
+      assert.equal(path.extname(result.path), '.heic');
+    });
+
+    test('uses the mime type for the extension when the file name has none', async () => {
+      const result = await store.save({ buffer: Buffer.from('x'), mimeType: PNG_MIME, fileName: 'paste', cwd: paneDir });
+
+      assert.equal(path.extname(result.path), '.png');
+    });
+
+    test('drops a file name extension that is not plain letters and digits', async () => {
+      const result = await store.save({
+        buffer: Buffer.from('x'),
+        mimeType: 'application/octet-stream',
+        fileName: 'weird.ext with spaces',
+        cwd: paneDir,
+      });
+
+      assert.equal(result.ok, true);
+      assert.match(path.basename(result.path), /^file-[\dTZ.-]+-[a-z\d]{6}$/);
     });
 
     test('refuses an empty upload', async () => {
@@ -121,7 +143,7 @@ describe('ImageStore', () => {
     });
 
     test('nothing is written when validation fails', async () => {
-      await store.save({ buffer: Buffer.from('x'), mimeType: 'image/heic', cwd: paneDir });
+      await store.save({ buffer: Buffer.alloc(0), mimeType: PNG_MIME, cwd: paneDir });
 
       assert.equal(fs.existsSync(imageDir()), false);
     });
