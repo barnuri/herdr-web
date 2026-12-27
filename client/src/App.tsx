@@ -74,7 +74,6 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
     const [uploadingFile, setUploadingFile] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     // text herdr copied that the browser refused to write without a tap (plain http)
-    const [pendingCopy, setPendingCopy] = useState<string | null>(null);
 
     useEffect(() => {
         localStorage.setItem(KEYBOARD_STORAGE_KEY, String(keyboardEnabled));
@@ -122,38 +121,10 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [envNotice]);
 
-    // Plain http only allows a clipboard write inside a tap, so the waiting copy is written by
-    // the user's next tap anywhere on the page instead of requiring a tap on the Copy button.
-    useEffect(() => {
-        if (pendingCopy === null) {
-            return undefined;
-        }
-        const text = pendingCopy;
-        const onTap = () => {
-            void copyText(text).then((copied) => {
-                if (copied) {
-                    setPendingCopy((current) => (current === text ? null : current));
-                    showNotice('Copied');
-                }
-            });
-        };
-        document.addEventListener('touchend', onTap, true);
-        document.addEventListener('click', onTap, true);
-        return () => {
-            document.removeEventListener('touchend', onTap, true);
-            document.removeEventListener('click', onTap, true);
-        };
-        // showNotice only sets state, so the listener does not need to be re-bound when it changes
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [pendingCopy]);
-
     const onCopyText = async (text: string) => {
         if (await copyText(text)) {
-            setPendingCopy(null);
             showNotice('Copied');
-            return;
         }
-        setPendingCopy(text);
     };
 
     // An agent reads an image from disk, so the file is uploaded into the focused pane's
@@ -263,33 +234,6 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                 resizeArmed={resizeArmed}
                 onResizeApplied={() => setResizeArmed(false)}
             />
-            )}
-            {pendingCopy !== null && (
-                <div className="copy-popup-backdrop">
-                    <div className="copy-popup" role="dialog" aria-label="Copy to clipboard">
-                        <span className="copy-popup-title">Copied on the host. Tap Copy to put it on this device.</span>
-                        <pre className="copy-popup-text">{pendingCopy}</pre>
-                        <div className="copy-popup-actions">
-                            <button type="button" onClick={() => setPendingCopy(null)}>
-                                Dismiss
-                            </button>
-                            <button type="button" className="copy-popup-copy" onClick={() => void onCopyText(pendingCopy)}>
-                                Copy
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            {pendingCopy !== null && (
-                <div className="copy-bar">
-                    <span className="copy-bar-text">{pendingCopy}</span>
-                    <button type="button" onClick={() => void onCopyText(pendingCopy)}>
-                        Copy
-                    </button>
-                    <button type="button" aria-label="Dismiss" onClick={() => setPendingCopy(null)}>
-                        ✕
-                    </button>
-                </div>
             )}
             <Composer
                 disabled={!connected}
