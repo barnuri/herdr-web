@@ -12,7 +12,6 @@ const { loadConfig } = require('./lib/config');
 const { resolveClientBidi, nativeBidiDefault } = require('./lib/herdr-bidi');
 const herdr = require('./lib/herdr');
 const { PtySession } = require('./lib/pty-session');
-const { HcBridge } = require('./lib/hc-bridge');
 const { ImageStore } = require('./lib/image-store');
 const { PushService } = require('./lib/push-service');
 const { SystemClipboard } = require('./lib/system-clipboard');
@@ -74,7 +73,6 @@ class HerdrWebServer {
         this.images = new ImageStore();
         this.clients = new Set();
         this.ptyBySocket = new Map();
-        this.hcBridge = new HcBridge();
         this.clipboardSeen = new WeakMap();
         this.clipboardTimer = null;
         this.topologyTimer = null;
@@ -119,15 +117,6 @@ class HerdrWebServer {
                     done(false, 400, 'malformed url');
                     return;
                 }
-                if (pathname === '/ws/hc') {
-                    // browsers always send Origin; a missing one is never a browser, so refuse it here
-                    if (!origin || !this.isAllowedOrigin(origin, req)) {
-                        done(false, 403, 'forbidden origin');
-                        return;
-                    }
-                    done(true);
-                    return;
-                }
                 if (pathname !== '/ws' && pathname !== '/tui/ws') {
                     done(false, 404, 'not found');
                     return;
@@ -148,10 +137,6 @@ class HerdrWebServer {
             wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
         });
         wss.on('connection', (socket, req) => {
-            if (new URL(req.url, 'http://localhost').pathname === '/ws/hc') {
-                this.hcBridge.onConnection(socket);
-                return;
-            }
             this.onConnection(socket, req);
         });
         server.listen(port, this.config.host, () => {
@@ -349,7 +334,6 @@ class HerdrWebServer {
                 https: this.config.https,
                 httpsPort: this.config.httpsPort,
                 clientBidi: resolveClientBidi(this.config.clientBidi, undefined, this.nativeBidi),
-                hcClientBidi: this.config.clientBidi !== false,
             }));
             return;
         }

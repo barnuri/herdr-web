@@ -3,7 +3,7 @@ import { clientBidiFromMeta } from '../lib/client-bidi';
 import { appUrl } from '../lib/base';
 
 // starts off: when herdr reorders rows itself, drawing them reversed even once is wrong
-export function useClientBidi(desktop: boolean): boolean {
+export function useClientBidi(): boolean {
     const [settings, setSettings] = useState<unknown>({ clientBidi: false });
     useEffect(() => {
         let active = true;
@@ -23,5 +23,5 @@ export function useClientBidi(desktop: boolean): boolean {
             active = false;
         };
     }, []);
-    return clientBidiFromMeta(settings, desktop);
+    return clientBidiFromMeta(settings);
 }

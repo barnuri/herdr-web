@@ -200,10 +200,9 @@ describe('HerdrWebServer', () => {
       await res.finished;
       assert.equal(res.statusCode, 200);
       assert.equal(JSON.parse(res.body).clientBidi, false);
-      assert.equal(JSON.parse(res.body).hcClientBidi, false);
     });
 
-    test('auto keeps raw hc streams separate from native TUI reordering', async (t) => {
+    test('auto turns client BiDi off when herdr reorders natively', async (t) => {
       let probe;
       t.mock.method(require('node:child_process'), 'spawnSync', (_bin, args, options) => {
         assert.deepEqual(args, ['config', 'check']);
@@ -227,7 +226,6 @@ describe('HerdrWebServer', () => {
       app.handleHttp({ url: '/tui/meta', headers: {}, method: 'GET' }, res);
       await res.finished;
       assert.equal(JSON.parse(res.body).clientBidi, false);
-      assert.equal(JSON.parse(res.body).hcClientBidi, true);
     });
 
     test('/ maps to index.html', async () => {
@@ -411,7 +409,6 @@ describe('WebSocket routing', () => {
     server = makeServer();
     server.envs = { resolve: async (id) => (id === 'bogus' ? null : { id: id || 'default' }) };
     server.onConnection = (socket) => { socket.close(); };
-    server.hcBridge = { onConnection: (socket) => { socket.close(); } };
     httpServer = require('http').createServer();
     server.startListener(httpServer, 0, 'http');
     await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
@@ -446,28 +443,6 @@ describe('WebSocket routing', () => {
       sock.on('error', reject);
     });
   }
-
-  test('/ws/hc upgrades to the hc bridge for a same-origin browser', async () => {
-    const result = await connect('/ws/hc', { origin: `http://127.0.0.1:${port}` });
-    assert.equal(result.ok, true);
-  });
-
-  test('/ws/hc refuses a missing Origin with 403', async () => {
-    const result = await connect('/ws/hc');
-    assert.equal(result.ok, false);
-    assert.equal(result.status, 403);
-  });
-
-  test('/ws/hc refuses a foreign Origin with 403', async () => {
-    const result = await connect('/ws/hc', { origin: 'http://evil.example.com' });
-    assert.equal(result.status, 403);
-  });
-
-  test('/ws/hc accepts an allowedOrigins entry', async () => {
-    server.config.allowedOrigins = ['https://phone.example.com'];
-    const result = await connect('/ws/hc', { origin: 'https://phone.example.com' });
-    assert.equal(result.ok, true);
-  });
 
   test('/ws without Origin is still allowed', async () => {
     const result = await connect('/ws');

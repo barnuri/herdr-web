@@ -26,10 +26,6 @@ import type { Notice } from './components/ToastHost';
 import type { NotificationToggleResult } from './hooks/useNotifications';
 import type { ArmedModifier } from './lib/modifier-keys';
 import { localUrl } from './lib/base';
-import { DesktopBar, DesktopList } from './components/DesktopList';
-import { useHcSocket } from './hooks/useHcSocket';
-import { loadView, VIEW_STORAGE_KEY } from './lib/desktop';
-import type { AppView, DesktopTerminal } from './lib/desktop';
 
 const TOGGLE_NOTICES: Readonly<Record<NotificationToggleResult, Notice['text']>> = {
     'enabled-push': 'Push notifications on — delivered by the browser even when this page is closed',
@@ -54,7 +50,7 @@ function initialKeyboardEnabled(): boolean {
 }
 
 // Everything below the host switch is keyed by the host id: swapping hosts remounts it, so
-// spaces, tabs, terminals, the desktop list and notifications all start fresh on the new host.
+// spaces, tabs, terminals and notifications all start fresh on the new host.
 export function App() {
     useViewportHeight();
     const hostsState = useHosts();
@@ -68,13 +64,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
     const { ready: envsReady, envs, envId, notice: envNotice, select: selectEnv } = useEnvs(isRemote);
     const { connected, status, panes, lastEvent, lastError, send, subscribeTerminal } = useHerdrSocket(envId, envsReady);
     useReloadOnNewBuild(connected);
-    const [view, setView] = useState<AppView>(loadView);
-    const desktop = view === 'desktop';
-    const hc = useHcSocket(desktop);
-    // input from the bars goes to whichever terminal is on screen
-    const activeSend = desktop ? hc.send : send;
-    const activeConnected = desktop ? hc.connected && hc.attached !== null : connected;
-    const clientBidi = useClientBidi(desktop);
+    const clientBidi = useClientBidi();
     const [stored, setStored] = useState(loadStoredSettings);
     const { enabled: notificationsEnabled, toggle: toggleNotifications, notifyForEvent } = useNotifications(stored.allChanges);
     const [notice, setNotice] = useState<Notice | null>(null);
@@ -85,18 +75,6 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
     const [settingsOpen, setSettingsOpen] = useState(false);
     // text herdr copied that the browser refused to write without a tap (plain http)
     const [pendingCopy, setPendingCopy] = useState<string | null>(null);
-
-    useEffect(() => {
-        localStorage.setItem(VIEW_STORAGE_KEY, view);
-    }, [view]);
-
-    useEffect(() => {
-        if (hc.lastError) {
-            showNotice(hc.lastError, 'warn');
-        }
-        // showNotice only sets state
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [hc.lastError]);
 
     useEffect(() => {
         localStorage.setItem(KEYBOARD_STORAGE_KEY, String(keyboardEnabled));
@@ -110,7 +88,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
 
     // a remote host that neither answers the status check nor holds a live socket
     const hostState = stateOf(hostStates, hostId);
-    const showUnreachable = isRemote && hostState !== 'online' && !connected && !(desktop && hc.connected);
+    const showUnreachable = isRemote && hostState !== 'online' && !connected;
 
     const settings: NotificationSettings = { ...stored, device: notificationsEnabled };
     // one filter for both channels, so the sheet's wording matches what actually arrives
@@ -205,7 +183,7 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
             for (const file of accepted) {
                 try {
                     const savedPath = await uploadFile(file, envId);
-                    activeSend({ type: 'input', data: `${quoteShellPath(savedPath)} ` });
+                    send({ type: 'input', data: `${quoteShellPath(savedPath)} ` });
                     uploaded += 1;
                 } catch (error) {
                     showNotice(error instanceof Error ? error.message : 'Upload failed', 'warn');
@@ -217,12 +195,6 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
 
         if (uploaded > 0) {
             showNotice(uploaded === 1 ? 'File path added to the pane' : `${uploaded} file paths added to the pane`);
-        }
-    };
-
-    const onKillTerminal = (terminal: Pick<DesktopTerminal, 'address' | 'title'>) => {
-        if (window.confirm(`Close terminal ${terminal.title} (${terminal.address})? Its program is ended.`)) {
-            hc.kill(terminal.address);
         }
     };
 
@@ -272,45 +244,11 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                 hostId={hostId}
                 hostStates={hostStates}
                 onSelectHost={selectHost}
-                view={view}
-                onSelectView={setView}
             />
             {showUnreachable && remoteHost && (
                 <HostUnreachable host={remoteHost} state={hostState} onRetry={() => void refreshHosts()} onBack={() => selectHost(LOCAL_HOST_ID)} />
             )}
-            {!showUnreachable && desktop && hc.attached === null && (
-                <DesktopList
-                    connected={hc.connected}
-                    world={hc.world}
-                    onAttach={hc.attach}
-                    onRun={hc.run}
-                    onKill={onKillTerminal}
-                />
-            )}
-            {!showUnreachable && desktop && hc.attached !== null && (
-                <DesktopBar
-                    terminal={hc.attached}
-                    onDetach={hc.detach}
-                    onKill={() => onKillTerminal({ address: hc.attached ?? '', title: hc.attached ?? '' })}
-                />
-            )}
-            {!showUnreachable && desktop && hc.attached !== null && (
-                <XTermView
-                    key={`hc:${hc.attached}`}
-                    connected={activeConnected}
-                    keyboardEnabled={keyboardEnabled}
-                    armedModifier={armedModifier}
-                    onModifierApplied={() => setArmedModifier(null)}
-                    send={hc.send}
-                    subscribeTerminal={hc.subscribeTerminal}
-                    onImageFiles={(files) => void onUploadFiles(files)}
-                    onCopyText={(text) => void onCopyText(text)}
-                    bidi={clientBidi}
-                    resizeArmed={resizeArmed}
-                    onResizeApplied={() => setResizeArmed(false)}
-                />
-            )}
-            {!showUnreachable && !desktop && (
+            {!showUnreachable && (
             <XTermView
                 key={envId}
                 connected={connected}
@@ -354,14 +292,14 @@ function HostApp({ hostsState }: { readonly hostsState: HostsState }) {
                 </div>
             )}
             <Composer
-                disabled={!activeConnected}
+                disabled={!connected}
                 keyboardEnabled={keyboardEnabled}
                 armedModifier={armedModifier}
                 onToggleKeyboard={() => setKeyboardEnabled((current) => !current)}
                 onToggleModifier={(modifier) => setArmedModifier((current) => (current === modifier ? null : modifier))}
                 resizeArmed={resizeArmed}
                 onToggleResize={() => setResizeArmed((current) => !current)}
-                onSendBytes={(bytes) => activeSend({ type: 'input', data: bytes })}
+                onSendBytes={(bytes) => send({ type: 'input', data: bytes })}
                 onFiles={(files) => void onUploadFiles(files)}
                 uploadingFile={uploadingFile}
             />
